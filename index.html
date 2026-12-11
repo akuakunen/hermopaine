@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hydrauliprässi</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: #1a1a1d;
+      color: #f4f4f6;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+    h1 { margin-bottom: 10px; font-size: 1.5rem; letter-spacing: 1px; }
+    #status { color: #a1a1aa; margin-bottom: 20px; font-size: 0.95rem; }
+    
+    /* Prässin runko */
+    .press-frame {
+      position: relative;
+      width: 340px;
+      height: 360px;
+      border: 8px solid #3f3f46;
+      border-radius: 8px;
+      background: #27272a;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      overflow: hidden;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+    }
+    
+    /* Ylämäntä */
+    .piston-rod {
+      width: 40px;
+      height: 180px;
+      background: linear-gradient(90deg, #71717a, #d4d4d8, #52525b);
+      position: absolute;
+      top: -140px;
+      transition: top 0.6s cubic-bezier(0.5, 0, 0.75, 0);
+      z-index: 2;
+    }
+    .piston-head {
+      width: 220px;
+      height: 30px;
+      background: #eab308;
+      border-bottom: 4px solid #a16207;
+      position: absolute;
+      bottom: -30px;
+      left: -90px;
+      border-radius: 4px;
+    }
+    .piston-rod.crushing {
+      top: 75px;
+    }
+
+    /* Puristettava laatikko / kansio */
+    .target-box {
+      position: absolute;
+      bottom: 30px;
+      width: 200px;
+      height: 110px;
+      background: #3b82f6;
+      border: 3px solid #60a5fa;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 10px;
+      font-weight: bold;
+      font-size: 1.2rem;
+      color: white;
+      word-break: break-word;
+      transform-origin: bottom center;
+      transition: transform 0.6s cubic-bezier(0.5, 0, 0.75, 0), opacity 0.2s;
+      z-index: 1;
+    }
+    .target-box.squashed {
+      transform: scaleY(0.1) scaleX(1.4);
+    }
+
+    /* Alasin */
+    .anvil {
+      width: 100%;
+      height: 30px;
+      background: #52525b;
+      border-top: 4px solid #71717a;
+      z-index: 2;
+    }
+
+    /* Sirpaleet */
+    .particle {
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      background: #60a5fa;
+      border-radius: 2px;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    /* Napit */
+    .controls { margin-top: 25px; display: flex; gap: 12px; }
+    button {
+      padding: 14px 28px;
+      font-size: 1.1rem;
+      font-weight: bold;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: transform 0.1s, background 0.2s;
+    }
+    #pressBtn { background: #ef4444; color: white; }
+    #pressBtn:hover { background: #dc2626; }
+    #pressBtn:disabled { background: #52525b; cursor: not-allowed; }
+    #resetBtn { background: #3f3f46; color: white; display: none; }
+    #resetBtn:hover { background: #52525b; }
+  </style>
+</head>
+<body>
+
+  <h1 id="title">Hydrauliprässi</h1>
+  <div id="status">Ladataan kohteita...</div>
+
+  <div class="press-frame" id="frame">
+    <div class="piston-rod" id="piston">
+      <div class="piston-head"></div>
+    </div>
+    <div class="target-box" id="target">...</div>
+    <div class="anvil"></div>
+  </div>
+
+  <div class="controls">
+    <button id="pressBtn" disabled>PRÄSSÄÄ</button>
+    <button id="resetBtn">Aloita alusta</button>
+  </div>
+
+  <script>
+    let items = [];
+    let currentIndex = 0;
+    let isAnimating = false;
+
+    const titleEl = document.getElementById('title');
+    const statusEl = document.getElementById('status');
+    const pistonEl = document.getElementById('piston');
+    const targetEl = document.getElementById('target');
+    const pressBtn = document.getElementById('pressBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const frameEl = document.getElementById('frame');
+
+    // Ladataan config.json
+    fetch('./config.json')
+      .then(res => {
+        if (!res.ok) throw new Error('config.json ei löytynyt');
+        return res.json();
+      })
+      .then(data => {
+        if (data.otsikko) titleEl.textContent = data.otsikko;
+        if (data.nappiTeksti) pressBtn.textContent = data.nappiTeksti;
+        items = data.kohteet || [];
+        initGame();
+      })
+      .catch(err => {
+        statusEl.textContent = 'Virhe: Varmista että avaat sivun palvelimen (esim. GitHub Pages tai Live Server) kautta.';
+        targetEl.textContent = 'Ei dataa';
+      });
+
+    function initGame() {
+      currentIndex = 0;
+      resetBtn.style.display = 'none';
+      pressBtn.style.display = 'inline-block';
+      loadNextTarget();
+    }
+
+    function loadNextTarget() {
+      if (currentIndex >= items.length) {
+        statusEl.textContent = 'Kaikki kohteet prässätty!';
+        targetEl.style.opacity = '0';
+        pressBtn.style.display = 'none';
+        resetBtn.style.display = 'inline-block';
+        return;
+      }
+      statusEl.textContent = `Kohde ${currentIndex + 1} / ${items.length}`;
+      targetEl.textContent = items[currentIndex];
+      targetEl.classList.remove('squashed');
+      targetEl.style.opacity = '1';
+      pressBtn.disabled = false;
+    }
+
+    function spawnParticles() {
+      const colors = ['#3b82f6', '#60a5fa', '#eab308', '#f87171', '#ffffff'];
+      for (let i = 0; i < 35; i++) {
+        const p = document.createElement('div');
+        p.className = 'particle';
+        p.style.background = colors[Math.floor(Math.random() * colors.length)];
+        p.style.left = '164px';
+        p.style.bottom = '35px';
+        frameEl.appendChild(p);
+
+        const angle = (Math.random() * Math.PI) + Math.PI; // Ylöspäin suuntautuva viuhka
+        const speed = 4 + Math.random() * 10;
+        let vx = Math.cos(angle) * speed * (Math.random() > 0.5 ? 1 : -1);
+        let vy = -Math.abs(Math.sin(angle) * speed) - 2;
+        let x = 164;
+        let y = 310;
+        let opacity = 1;
+
+        const anim = setInterval(() => {
+          x += vx;
+          y += vy;
+          vy += 0.6; // Painovoima
+          opacity -= 0.03;
+          p.style.left = x + 'px';
+          p.style.top = y + 'px';
+          p.style.opacity = opacity;
+
+          if (opacity <= 0) {
+            clearInterval(anim);
+            p.remove();
+          }
+        }, 20);
+      }
+    }
+
+    pressBtn.addEventListener('click', () => {
+      if (isAnimating) return;
+      isAnimating = true;
+      pressBtn.disabled = true;
+
+      // Mäntä alas ja laatikko kasaan
+      pistonEl.classList.add('crushing');
+      targetEl.classList.add('squashed');
+
+      // Osumahetki (600ms kuluttua)
+      setTimeout(() => {
+        spawnParticles();
+        targetEl.style.opacity = '0';
+      }, 580);
+
+      // Mäntä ylös
+      setTimeout(() => {
+        pistonEl.classList.remove('crushing');
+      }, 900);
+
+      // Seuraava kohde
+      setTimeout(() => {
+        currentIndex++;
+        isAnimating = false;
+        loadNextTarget();
+      }, 1500);
+    });
+
+    resetBtn.addEventListener('click', initGame);
+  </script>
+</body>
+</html>
